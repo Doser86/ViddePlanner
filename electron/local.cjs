@@ -209,7 +209,9 @@ function kortidRut(method, deler, q, b) {
   if (under === "forslag") {
     const fra = q.get("fra") || "", til = q.get("til") || ""; if (!/^\d{4}-\d{2}-\d{2}$/.test(fra) || !/^\d{4}-\d{2}-\d{2}$/.test(til)) return FEIL("Ugyldig periode");
     const pp = prosjektetsPlan(p); if (!pp) return FEIL("Prosjektet har ingen plan i planleggeren ennå", 404);
-    return J({ plan: pp.navn, aktiviteter: pp.rader.filter((a) => !a.milepael && a.slutt >= fra && a.start <= til).slice(0, 300).map((a) => ({ uid: a.uid, navn: a.navn, firma: a.firma, start: a.start, slutt: a.slutt, seksjon: a.seksjon })) });
+    // seksjoner og nr: rekkefølgen i hovedplanen, så 3-ukers planen kan ordnes likt
+    return J({ plan: pp.navn, seksjoner: [...new Set(pp.rader.map((a) => a.seksjon).filter(Boolean))],
+      aktiviteter: pp.rader.map((a, nr) => ({ a, nr })).filter(({ a }) => !a.milepael && a.slutt >= fra && a.start <= til).slice(0, 300).map(({ a, nr }) => ({ uid: a.uid, navn: a.navn, firma: a.firma, start: a.start, slutt: a.slutt, seksjon: a.seksjon, nr })) });
   }
   if (under === "hendelse" || under === "fest") return FEIL("Prosjektkalenderen er ikke med offline ennå", 501);
   return FEIL("Ukjent kall", 404);

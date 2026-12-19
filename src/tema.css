@@ -153,3 +153,34 @@ html .nav2 a:not(.active):hover { background: var(--nav-hover-bg); box-shadow: n
 .np-faner button.aktiv { background: var(--nav-active-bg); color: var(--accent); border-color: transparent; }
 .start-knapper .primary, .start-knapper .primary:hover { background: var(--knapp-fra); border: 1px solid var(--knapp-fra); box-shadow: none; filter: none; }
 .start-knapper .primary:hover { background: var(--knapp-til); }
+
+/* Skallet som ViddePDF: strek med ikoner til venstre, slank topplinje og flatt innhold. Samme oppsett i lyst og mørkt tema. */
+.vp-skall { display: flex; height: 100vh; overflow: hidden; background: var(--bakgrunn); }
+.vp-strek { width: 76px; flex: 0 0 76px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 0 10px; background: var(--bg-sidebar); border-right: 1px solid var(--border); overflow-y: auto; }
+.vp-strek-logo { width: 34px; height: 34px; border-radius: 8px; margin-bottom: 10px; }
+.vp-strek-knapp, html .vp-strek-knapp:hover { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 66px; padding: 4px 0; border: 0 !important; background: transparent !important; color: var(--text-muted) !important; cursor: pointer; font: inherit; box-shadow: none !important; }
+.vp-strek-ikon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 8px; transition: background .12s, color .12s; }
+.vp-strek-knapp:hover .vp-strek-ikon { background: var(--nav-hover-bg); color: var(--text); }
+.vp-strek-knapp.aktiv .vp-strek-ikon { background: var(--accent); color: var(--accent-text); }
+.vp-strek-knapp.aktiv .vp-strek-tekst { color: var(--text); font-weight: 600; }
+.vp-strek-tekst { font-size: 11px; line-height: 1.2; text-align: center; color: inherit; }
+.vp-sprak { width: 64px; font: inherit; font-size: 11px; padding: 3px 2px; border: 1px solid var(--border); border-radius: 4px; background: var(--input-bg); color: var(--text); cursor: pointer; margin-top: 4px; }
+.vp-hoved { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.vp-topp { display: flex; align-items: center; gap: 10px; height: 44px; flex: 0 0 44px; padding: 0 16px; background: var(--card-bg); border-bottom: 1px solid var(--border); color: var(--text); }
+.vp-tittel { font-size: 14px; white-space: nowrap; }
+.vp-fil { color: var(--text-faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46vw; }
+.vp-innhold { padding: 10px 12px; }
+.vp-start { flex: 1; overflow: auto; padding: 28px 32px 24px; display: flex; flex-direction: column; }
+.vp-start-hode { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; }
+.vp-start-hode h1 { margin: 0 0 4px; font-size: 24px; letter-spacing: -0.3px; }
+.vp-start .start-under { margin: 0; text-align: left; font-size: 14px; max-width: 520px; }
+.vp-start .start-knapper { justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.vp-start .start-knapper button { font-size: 13px; padding: 8px 14px; }
+.vp-start .start-hint { margin: 14px 0 0; max-width: none; text-align: left; }
+.vp-start .start-liste { max-width: none; margin-top: 26px; }
+.vp-start .start-kort { padding: 12px 14px; }
+.vp-start .start-kort:hover { transform: none; border-color: var(--accent); }
+.start-kort-ikon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 8px; background: var(--nav-active-bg); color: var(--accent); flex: 0 0 auto; }
+.start-tom { color: var(--text-muted); font-size: 14px; padding: 18px; border: 1px dashed var(--border); border-radius: 8px; background: var(--card-bg); }
+.vp-start .start-bunn { margin-top: auto; padding-top: 28px; }
+.vp-topp .np-knapp { font-size: 13px; padding: 5px 11px; }

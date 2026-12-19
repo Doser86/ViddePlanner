@@ -13,6 +13,9 @@ import { useMeny } from "../meny";
 const apiUrl = () => API_URL; const token = () => hentToken();
 import { datoerI, standardUke, tidUnntak, beregn, barnAv, firmaFarge, fraIso, iso, lenkerTekst, mspdi, tolkLenker, ressursbruk, begrensningAv, BEGRENSNINGER, type PlanAkt, type PlanData, type Beregnet, type Ressurs, type Begrensning } from "./planMotor";
 import { utjevn } from "./planTid";
+import PlanNettverk from "./PlanNettverk";
+import { GjentakVindu, EndreFlereVindu, StatusVindu, type FlereEndring } from "./PlanDialoger";
+import { kopierBlokker, lagreUtklipp, hentUtklipp, limInn, fjernRader, gjentakDatoer, settInnGjentak, oppdaterTilStatus, fremdriftsPunkt, sorter, SORTERINGER, tilCsv, type SortNokkel } from "./planVerktoy";
 import { tilgjengelig, TilgjSkjema, tomTilgj, type Tilgj } from "./Tilgjengelighet";
 
 type PlanInfo = { id: string; navn: string; revisjon: number; endret: string; antall: number };
@@ -38,13 +41,18 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
   async function velgFilVersjon(id: string) { if (!plan) return; const v = kildeVer.find((x) => x.id === id); const r = await api(`/prosjekt-plan/${plan.id}/kildeversjon/${id}`); const x = await j(r); if (!r.ok) { setFeil(x.feil || "Kunne ikke vise versjonen"); return; }
     setVisRev({ nr: -2, data: { ...tomPlan(), ...x.data }, tekst: `${v?.versjon ? `v${v.versjon}` : "eldre versjon"} av fila fra ${v ? new Date(v.opprettet).toLocaleString("nb-NO") : ""}` }); setFvValgt(`fv:${id}`); }
   const [lenkeFeil, setLenkeFeil] = useState<Record<number, string>>({}); const [innstillinger, setInnstillinger] = useState(false);
-  const [visning, setVisning] = useAdresse<"gantt" | "tidslinje" | "kalender" | "ressurser" | "rapport" | "samtidighet">("planvis", "gantt"); const [filter, setFilter] = useState("alle"); const [sok, setSok] = useState("");
+  const [visning, setVisning] = useAdresse<"gantt" | "tidslinje" | "kalender" | "ressurser" | "rapport" | "samtidighet" | "nettverk">("planvis", "gantt"); const [filter, setFilter] = useState("alle"); const [sok, setSok] = useState("");
   const [kol, setKol] = useState<Record<string, boolean>>(() => { try { return { varighet: true, start: true, slutt: true, forgjengere: true, ferdig: true, firma: true, ...JSON.parse(localStorage.getItem("mtn_plan_kolonner") || "{}") }; } catch { return { varighet: true, start: true, slutt: true, forgjengere: true, ferdig: true, firma: true }; } });
   const [resVelg, setResVelg] = useState<{ i: number; x: number; y: number } | null>(null); // velg ressurser fra liste (klikk i Ressurser-cella)
   const [visKol, setVisKol] = useState(false); const [detalj, setDetalj] = useState<number | null>(null); const [fil, setFil] = useState<File | null>(null); const [laster, setLaster] = useState(false);
   const [fane, setFane] = useState<"fil" | "oppgave" | "ressurs" | "rapport" | "prosjekt" | "visning" | "format">("oppgave");
   const [utvalg, setUtvalg] = useState<number[]>([]); const [visPiler, setVisPiler] = useState(true); const [stolpeTekst, setStolpeTekst] = useState<"firma" | "navn" | "ingen">("firma"); const [visSlakk, setVisSlakk] = useState(false);
   const [rapport, setRapport] = useState("oversikt"); const [prosjektInfo, setProsjektInfo] = useState(false);
+  // Som i MS Project: sortering av tabellen (bare visningen), gjentakende aktivitet, endre flere valgte, statusdato og utklippstavle
+  const [sortering, setSortering] = useState<{ k: SortNokkel; synk: boolean }>({ k: "ingen", synk: false });
+  const [gjentakApen, setGjentakApen] = useState(false); const [flereApen, setFlereApen] = useState(false); const [statusApen, setStatusApen] = useState(false); const [harUtklipp, setHarUtklipp] = useState(() => !!hentUtklipp());
+  const tastRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => { const t = (e: KeyboardEvent) => tastRef.current(e); window.addEventListener("keydown", t); return () => window.removeEventListener("keydown", t); }, []);
   const [okt, setOkt] = useState<{ hid: string; tid: string } | null>(null); const [uavsluttet, setUavsluttet] = useState(false); const [avslutt, setAvslutt] = useState(false); const [somRevisjon, setSomRevisjon] = useState(false);
   const [valgDialog, setValgDialog] = useState<null | { modus: "ny" | "hent"; sti: string; felter: { key: string; navn: string }[] }>(null);
   const rulle = useRef<HTMLDivElement>(null); const [kolMeny, setKolMeny] = useState<{ x: number; y: number; k: string } | null>(null); // høyreklikk på en kolonneoverskrift
@@ -170,6 +178,41 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
   function fjernKobling() { const v = valgte(); const uids = new Set(v.map((k) => data.aktiviteter[k].uid)); endre((d) => ({ ...d, aktiviteter: d.aktiviteter.map((a, k) => (v.length > 1 ? (uids.has(a.uid) ? { ...a, forgjengere: a.forgjengere.filter((f) => !uids.has(f.uid)) } : a) : v.includes(k) ? { ...a, forgjengere: [] } : a)) })); }
   function settInnSammendrag() { if (merket === null) return; const v = valgte(); const forste = v[0]; endre((d) => { const l = [...d.aktiviteter]; const niva = l[forste].niva; const sist = v[v.length - 1]; const slutt = sist + 1 + barnAv(l, sist).length;
     const ny: PlanAkt = { uid: d.nesteUid, navn: "Nytt sammendrag", niva, varighet: 0, forgjengere: [], ferdig: 0 }; for (let k = forste; k < slutt; k++) l[k] = { ...l[k], niva: l[k].niva + 1 }; l.splice(forste, 0, ny); setMerket(forste); setUtvalg([forste]); return { ...d, aktiviteter: l, nesteUid: d.nesteUid + 1 }; }); }
+  // Kopier / klipp ut / lim inn (Ctrl+C / Ctrl+X / Ctrl+V) – med underaktivitetene og koblingene mellom dem, også mellom planer
+  function kopierValgte(klipp = false) { const v = valgte(); if (!v.length) return; const u = kopierBlokker(vist, v); lagreUtklipp(u); setHarUtklipp(true);
+    if (klipp && kan) { endre((d) => fjernRader(d, v)); setMerket(null); setUtvalg([]); setStatus(`✂ ${u.aktiviteter.length} aktiviteter klippet ut`); } else setStatus(`⧉ ${u.aktiviteter.length} aktiviteter kopiert`); }
+  function limInnHer() { const u = hentUtklipp(); if (!u || !kan) return; let f = 0, n = 0; endre((d) => { const x = limInn(d, u, merket); f = x.forste; n = x.antall; return x.d; }); setTimeout(() => { setMerket(f); setUtvalg(Array.from({ length: n }, (_, k) => f + k)); }, 0); }
+  function slettValgte() { const v = valgte(); if (!v.length) return; if (v.length === 1) { slett(); return; }
+    if (!confirm(`Slette de ${v.length} valgte aktivitetene (med det som ligger under dem)?`)) return; endre((d) => fjernRader(d, v)); setMerket(null); setUtvalg([]); }
+  function endreFlere(e: FlereEndring) { settValgte(() => ({ ...e, ...(e.manuell === true ? {} : e.manuell === false ? { manuellStart: null, manuellSlutt: null } : {}) }));
+    if (e.manuell) settModusFor(valgte(), true); setFlereApen(false); }
+  function infoValgte() { if (valgte().length > 1 && kan) setFlereApen(true); else setDetalj(merket); }
+  // Statusdato: i dag hvis den ikke er satt. «Oppdater prosjekt» setter % fullført etter planen fram til statusdatoen.
+  const statusdato = vist.statusdato ?? null;
+  function brukStatus(st: string, oppdater: boolean, bareOke: boolean) { setStatusApen(false);
+    if (!oppdater) { endre((d) => ({ ...d, statusdato: st })); return; }
+    let n = 0; endre((d) => { const x = oppdaterTilStatus(d, ber, st, (fra, til) => kal.mellom(fra, til), bareOke); n = x.endret; return x.d; }); setTimeout(() => setStatus(`📍 Statusdato ${dTekst(st)} – ${n} aktiviteter oppdatert`), 0); }
+  function eksporterExcel() {
+    const k = ["Nr", "WBS", "Aktivitet", "Varighet (d)", "Start", "Slutt", "Forgjengere", "% fullført", "Fag/firma", "Ressurser", "Timer", ...(kostSynlig ? ["Kostnad"] : []), "Slakk (d)", "Kritisk", "Frist", "Faktisk start", "Faktisk slutt", "Notat"];
+    const rader = synlige.map((i) => { const a = vist.aktiviteter[i], b = ber[i]; return [i + 1, b.wbs, `${"  ".repeat(a.niva)}${a.navn}`, b.milepael ? 0 : b.ef - b.es + 1, dTekst(b.start), dTekst(b.slutt), lenkerTekst(a, nrAv), a.ferdig || 0, a.firma ?? "", resTekst(a), Math.round(b.timer * 10) / 10,
+      ...(kostSynlig ? [Math.round(b.kostnad)] : []), b.slakk < 9999 ? b.slakk : "", b.kritisk ? "Ja" : "", a.frist ? dTekst(a.frist) : "", a.faktiskStart ? dTekst(a.faktiskStart) : "", a.faktiskSlutt ? dTekst(a.faktiskSlutt) : "", a.notat ?? ""]; });
+    lastNed(`${filnavn()}.csv`, tilCsv(k, rader), "text/csv;charset=utf-8"); setStatus("⬇ Lastet ned – åpnes i Excel"); }
+  // Tastatur som i MS Project (ikke mens en skriver i et felt)
+  tastRef.current = (e: KeyboardEvent) => { const el = e.target as HTMLElement | null; if (el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable)) return;
+    if (visning !== "gantt" && visning !== "nettverk") return; const k = e.key; const ctrl = e.ctrlKey || e.metaKey;
+    const gjor = (f: () => void) => { e.preventDefault(); f(); };
+    if (ctrl && !e.shiftKey && k.toLowerCase() === "c") gjor(() => kopierValgte(false));
+    else if (ctrl && !e.shiftKey && k.toLowerCase() === "x" && kan) gjor(() => kopierValgte(true));
+    else if (ctrl && !e.shiftKey && k.toLowerCase() === "v" && kan) gjor(limInnHer);
+    else if (k === "Insert" && kan) gjor(() => nyOver(false));
+    else if (k === "Delete" && kan && merket !== null) gjor(slettValgte);
+    else if (e.altKey && e.shiftKey && k === "ArrowRight" && kan) gjor(() => innrykk(1));
+    else if (e.altKey && e.shiftKey && k === "ArrowLeft" && kan) gjor(() => innrykk(-1));
+    else if (e.altKey && e.shiftKey && k === "ArrowUp" && kan) gjor(() => flytt(-1));
+    else if (e.altKey && e.shiftKey && k === "ArrowDown" && kan) gjor(() => flytt(1));
+    else if (ctrl && k === "F2" && kan) gjor(() => (e.shiftKey ? fjernKobling() : kobleValgte()));
+    else if (e.shiftKey && !ctrl && k === "F2" && merket !== null) gjor(infoValgte);
+    else if (!ctrl && !e.altKey && (k === "ArrowDown" || k === "ArrowUp") && merket !== null) { const p = synlige.indexOf(merket); const n = synlige[p + (k === "ArrowDown" ? 1 : -1)]; if (n !== undefined) gjor(() => { setMerket(n); setUtvalg([n]); }); } };
   function rullTil(i: number | null) { const el = rulle.current; if (!el || i === null) return; const b = ber[i]; if (!b) return; settGanttX(xAv(b.start) - 120); const rad = radAv.get(i); if (rad !== undefined) el.scrollTop = Math.max(0, rad * RAD - 120); }
   function rullIdag() { settGanttX(xAv(iso(new Date())) - 300); }
   async function apneLogg() { if (!plan) return; if (logg) { setLogg(null); return; } const r = await api(`/prosjekt-plan/${plan.id}/historikk`); setLogg(r.ok ? await r.json() : []); }
@@ -264,7 +307,8 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
     if (q && ![a.navn, a.firma, a.notat, b.wbs].some((x) => String(x ?? "").toLowerCase().includes(q))) return false;
     if (filter === "kritiske") return b.kritisk; if (filter === "milepaeler") return b.milepael; if (filter === "ikkeferdig") return !b.sammendrag && (a.ferdig || 0) < 100;
     if (filter === "forsinket") { const v = avvik(i); return v !== null && v > 0; } if (filter === "konflikt") return !!b.konflikt; if (filter.startsWith("firma:")) return (a.firma ?? "") === filter.slice(6); return true; };
-  const synlige = vist.aktiviteter.map((_, i) => i).filter((i) => { if (filter === "alle" && !q) return true; if (ber[i].sammendrag) return barnAv(vist.aktiviteter, i).some((k) => !ber[k].sammendrag && passer(k)) || passer(i); return passer(i); });
+  const synlige0 = vist.aktiviteter.map((_, i) => i).filter((i) => { if (filter === "alle" && !q) return true; if (ber[i].sammendrag) return barnAv(vist.aktiviteter, i).some((k) => !ber[k].sammendrag && passer(k)) || passer(i); return passer(i); });
+  const synlige = sortering.k === "ingen" ? synlige0 : sorter(synlige0, vist.aktiviteter, ber, sortering.k, sortering.synk);
   const radAv = new Map(synlige.map((i, k) => [i, k]));
   const kr = (n: number) => n ? `${Math.round(n).toLocaleString("nb-NO")} kr` : "";
   const iDag = iso(new Date());
@@ -298,7 +342,7 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
                 <span>{f.sti}{f.sti === plan?.kildeSti ? " (nå)" : ""}</span><span style={{ color: "var(--text-muted)", fontSize: 12 }}>{f.endret ? new Date(f.endret).toLocaleString("nb-NO") : ""}</span></button>)}
               <div><button className="secondary" onClick={() => setVersjonsFiler(null)}>Avbryt</button></div></div></div>}</Gruppe>
           {plan && <Gruppe navn="Lagre">{plan.styrer && <button className="secondary" style={knapp} onClick={revisjon}>📌 Lagre som revisjon</button>}{revisjoner.length > 0 && <select value="" onChange={(e) => visRevisjon(e.target.value)} style={{ width: "auto", fontSize: 12 }}><option value="">{visRev ? "Viser revisjon" : "Revisjoner …"}</option>{visRev && <option value="">← Tilbake til gjeldende</option>}{revisjoner.map((r) => <option key={r.id} value={r.id}>Rev. {r.nr} – {new Date(r.laget).toLocaleDateString("nb-NO")}{r.lagetAv ? ` (${r.lagetAv})` : ""}{r.kommentar ? ` – ${r.kommentar}` : ""}</option>)}</select>}<button className="secondary" style={knapp} onClick={apneLogg}>🕘 Versjonslogg</button></Gruppe>}
-          {plan && <Gruppe navn="Eksporter og skriv ut"><button className="secondary" style={knapp} onClick={eksporterMs} title="MS Project XML – i MS Project: Fil → Åpne, velg «Alle filer» og åpne som nytt prosjekt. Kan lagres som .mpp">⬇ MS Project</button><button className="secondary" style={knapp} onClick={skrivUt}>🖨 Skriv ut (A3)</button></Gruppe>}
+          {plan && <Gruppe navn="Eksporter og skriv ut"><button className="secondary" style={knapp} onClick={eksporterMs} title="MS Project XML – i MS Project: Fil → Åpne, velg «Alle filer» og åpne som nytt prosjekt. Kan lagres som .mpp">⬇ MS Project</button><button className="secondary" style={knapp} onClick={eksporterExcel} title="Tabellen slik den vises (filter og sortering) som regneark – åpnes i Excel">⬇ Excel</button><button className="secondary" style={knapp} onClick={skrivUt}>🖨 Skriv ut (A3)</button></Gruppe>}
           {plan && plan.styrer && forprosjekt && <Gruppe navn="Forprosjekt"><button style={knapp} onClick={async () => { const r = await api("/prosjekter"); const l: any[] = r.ok ? await r.json() : [];
             const p = l.filter((x) => !x.erMal && x.status === "aktiv" && x.kanStyre !== false).map((x) => ({ id: x.id, navn: x.navn, nummer: x.nummer ?? null }));
             if (!p.length) { alert("Fant ingen aktive prosjekter du styrer. Opprett prosjektet under Prosjekter først."); return; } setKopier({ l: p, valgt: p[0].id, navn: plan.navn }); }}>📤 Kopier til prosjekt</button></Gruppe>}
@@ -309,10 +353,11 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
             <button className="secondary" style={knapp} disabled={!kan || merket === null} onClick={kobleValgte} title="Koble valgte aktiviteter (Ctrl/Shift-klikk for flere)">🔗 Koble</button><button className="secondary" style={knapp} disabled={!kan || merket === null} onClick={fjernKobling} title="Fjern koblinger">⛓ Fjern kobling</button>
             <button className="secondary" style={knapp} disabled={!kan || merket === null} onClick={() => innrykk(-1)} title="Utrykk">⇤</button><button className="secondary" style={knapp} disabled={!kan || merket === null} onClick={() => innrykk(1)} title="Innrykk">⇥</button>
             <button className="secondary" style={knapp} disabled={!kan || merket === null} onClick={() => settValgte((a) => ({ inaktiv: !a.inaktiv }))} title="Inaktiver / aktiver">⊘ Inaktiver</button></Gruppe>
+          <Gruppe navn="Utklipp"><button className="secondary" style={knapp} disabled={!kan || merket === null} onClick={() => kopierValgte(true)} title="Klipp ut (Ctrl+X)">✂ Klipp ut</button><button className="secondary" style={knapp} disabled={merket === null} onClick={() => kopierValgte(false)} title="Kopier med underaktiviteter og koblingene mellom dem (Ctrl+C) – kan limes inn i en annen plan">⧉ Kopier</button><button className="secondary" style={knapp} disabled={!kan || !harUtklipp} onClick={limInnHer} title="Lim inn under valgt aktivitet (Ctrl+V)">📋 Lim inn</button></Gruppe>
           <Gruppe navn="Oppgaver"><button className="secondary" style={knapp} disabled={!kan || merket === null} onClick={() => flytt(-1)} title="Flytt opp">↑</button><button className="secondary" style={knapp} disabled={!kan || merket === null} onClick={() => flytt(1)} title="Flytt ned">↓</button>
             <button className="secondary" style={knapp} disabled={!kan || merket === null} onClick={dupliser}>⧉ Dupliser</button><button className="secondary" style={{ ...knapp, color: "#dc2626" }} disabled={!kan || merket === null} onClick={slett}>🗑 Slett</button></Gruppe>
-          <Gruppe navn="Sett inn"><button style={knapp} disabled={!kan} onClick={() => nyRad(false)}>＋ Aktivitet</button><button className="secondary" style={knapp} disabled={!kan || merket === null} onClick={settInnSammendrag} title="Lag et sammendrag over valgte aktiviteter">▤ Sammendrag</button><button className="secondary" style={knapp} disabled={!kan} onClick={() => nyRad(true)}>◆ Milepæl</button></Gruppe>
-          <Gruppe navn="Egenskaper"><button className="secondary" style={knapp} disabled={merket === null} onClick={() => setDetalj(merket)}>ℹ Informasjon</button></Gruppe>
+          <Gruppe navn="Sett inn"><button style={knapp} disabled={!kan} onClick={() => nyRad(false)}>＋ Aktivitet</button><button className="secondary" style={knapp} disabled={!kan || merket === null} onClick={settInnSammendrag} title="Lag et sammendrag over valgte aktiviteter">▤ Sammendrag</button><button className="secondary" style={knapp} disabled={!kan} onClick={() => nyRad(true)}>◆ Milepæl</button><button className="secondary" style={knapp} disabled={!kan} onClick={() => setGjentakApen(true)} title="Aktivitet som gjentas (byggemøte hver uke …)">🔁 Gjentakende</button></Gruppe>
+          <Gruppe navn="Egenskaper"><button className="secondary" style={knapp} disabled={merket === null} onClick={infoValgte} title="Shift+F2">ℹ Informasjon</button>{utvalg.length > 1 && <button className="secondary" style={knapp} disabled={!kan} onClick={() => setFlereApen(true)} title="Endre varighet, fag, %, begrensning, frist … på alle valgte samtidig">{`✎ Endre ${utvalg.length} valgte`}</button>}</Gruppe>
           <Gruppe navn="Redigering"><button className="secondary" style={knapp} disabled={merket === null} onClick={() => rullTil(merket)}>➜ Rull til aktivitet</button></Gruppe>
         </>}
         {fane === "ressurs" && plan && <>
@@ -340,11 +385,14 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
                 <option value="ledelse">Bare prosjektledelsen</option><option value="alle">Alle som ser planen</option><option value="av">Av (skjult for alle)</option></select></label>}
             {vist.kalenderTid && <span style={{ fontSize: 12, color: "var(--text-muted)", alignSelf: "center" }} title={`Kalender «${vist.kalenderTid.navn}» · én dag = ${((vist.dagMin ?? 480) / 60).toString().replace(".", ",")} t`}>🕐 Planlegges i timer</span>}
             <button className="secondary" style={knapp} onClick={() => { setFane("format"); setVisKol(true); }}>🏷 Egne felt og kolonner</button></Gruppe>
+          <Gruppe navn="Status"><button className="secondary" style={knapp} disabled={!kan} onClick={() => setStatusApen(true)} title="Statusdato, fremdriftslinje og «Oppdater prosjekt» (% fullført etter planen fram til statusdatoen)">{statusdato ? `📍 Statusdato ${dTekst(statusdato)}` : "📍 Statusdato …"}</button>{statusdato && kan && <button className="secondary" style={knapp} onClick={() => endre((d) => ({ ...d, statusdato: null }))} title="Fjern statusdatoen og fremdriftslinjen">✕</button>}</Gruppe>
           <Gruppe navn="Planlegg">{plan.styrer && <button className="secondary" style={knapp} onClick={settBasis}>📏 {plan.basis ? "Ny basisplan" : "Sett basisplan"}</button>}{plan.styrer && plan.basis && <button className="secondary" style={knapp} onClick={async () => { if (!confirm("Fjerne basisplanen?")) return; const r = await api(`/prosjekt-plan/${plan.id}/basis`, { method: "POST", body: JSON.stringify({ basis: null }) }); if (r.ok) setPlan({ ...plan, basis: null }); }}>Fjern basisplan</button>}</Gruppe>
         </>}
         {fane === "visning" && plan && <>
-          <Gruppe navn="Oppgavevisninger">{([["gantt", "📊 Gantt"], ["tidslinje", "➖ Tidslinje"], ["kalender", "📅 Kalender"]] as const).map(([k, n]) => <button key={k} className={visning === k ? undefined : "secondary"} style={knapp} onClick={() => setVisning(k)}>{n}</button>)}</Gruppe>
+          <Gruppe navn="Oppgavevisninger">{([["gantt", "📊 Gantt"], ["nettverk", "🕸 Nettverksdiagram"], ["tidslinje", "➖ Tidslinje"], ["kalender", "📅 Kalender"]] as const).map(([k, n]) => <button key={k} className={visning === k ? undefined : "secondary"} style={knapp} onClick={() => setVisning(k)}>{n}</button>)}</Gruppe>
           <Gruppe navn="Ressursvisninger"><button className={visning === "ressurser" ? undefined : "secondary"} style={knapp} onClick={() => setVisning(visning === "ressurser" ? "gantt" : "ressurser")}>👷 Ressurser</button><button className={visning === "rapport" ? undefined : "secondary"} style={knapp} onClick={() => setVisning(visning === "rapport" ? "gantt" : "rapport")}>📋 Rapport</button><button className={visning === "samtidighet" ? undefined : "secondary"} style={knapp} onClick={() => setVisning(visning === "samtidighet" ? "gantt" : "samtidighet")}>👥 Samtidighet</button></Gruppe>
+          <Gruppe navn="Sorter"><select value={sortering.k} onChange={(e) => { setSortering({ ...sortering, k: e.target.value as SortNokkel }); setVisning("gantt"); }} style={{ width: "auto", fontSize: 12 }} title="Sorterer bare visningen – rekkefølgen i planen endres ikke. Sammendragene skjules mens det er sortert.">{SORTERINGER.map(([k, t]) => <option key={k} value={k}>{k === "ingen" ? t : `Etter ${t.toLowerCase()}`}</option>)}</select>
+            {sortering.k !== "ingen" && <button className="secondary" style={knapp} onClick={() => setSortering({ ...sortering, synk: !sortering.synk })} title="Stigende / synkende">{sortering.synk ? "↓ Synkende" : "↑ Stigende"}</button>}</Gruppe>
           <Gruppe navn="Zoom"><button className="secondary" style={knapp} title="Zoom ut (Ctrl + musehjul, eller musehjul over tidsaksen)" onClick={() => { setVisning("gantt"); zoomTil(px / 1.25); }}>－</button><button className="secondary" style={knapp} title="Zoom inn (Ctrl + musehjul, eller musehjul over tidsaksen)" onClick={() => { setVisning("gantt"); zoomTil(px * 1.25); }}>＋</button>{[...ZOOM.map(([n]) => n), "Hele prosjektet"].map((n, i) => <button key={n} className={zoom === i && pxEgen == null ? undefined : "secondary"} style={knapp} onClick={() => { setZoom(i); setPxEgen(null); setVisning("gantt"); }}>{n}</button>)}<button className="secondary" style={knapp} onClick={() => { setVisning("gantt"); setTimeout(rullIdag, 50); }}>📍 I dag</button></Gruppe>
         </>}
         {fane === "format" && plan && <>
@@ -438,7 +486,7 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
               {kol.firma && <div style={celle}>{kan && !b.sammendrag ? <input list="plan-firma" style={{ ...inp, background: a.firma ? firmaFarge(a.firma) + "55" : "transparent" }} value={a.firma ?? ""} onChange={(e) => sett(i, { firma: e.target.value || null })} /> : a.firma ?? ""}</div>}
               {kol.ressurser && <div style={{ ...celle, cursor: kan && !b.sammendrag ? "pointer" : undefined }} title={kan && !b.sammendrag ? "Klikk for å velge ressurser fra lista" : undefined} onClick={(e) => { if (!kan || b.sammendrag) return; e.stopPropagation(); const rr = (e.currentTarget as HTMLElement).getBoundingClientRect(); setResVelg({ i, x: rr.left, y: rr.bottom }); }}>{resTekst(a) || (kan && !b.sammendrag ? <span style={{ color: "var(--text-muted)" }}>＋ Velg</span> : "")}</div>}
               {kol.timer && <div style={celle}>{b.timer ? Math.round(b.timer) : ""}</div>}
-              {(kol.mannskap ?? harKalkyle) && <div style={celle} title={b.mannskap != null ? `${a.kalkyle ? `${Math.round(b.timer)} t fra kalkylen` : ""} ÷ arbeidstimene i varigheten = ${b.mannskap} personer i snitt – skriv inn mannskap, så følger varigheten (timene fra kalkylen ligger fast)` : undefined}>{tildeltFolk(a) > 0 ? <span title="Antall tildelte personer (Ressurser). Varigheten følger timene fra kalkylen.">{String(Math.round(tildeltFolk(a) * 10) / 10).replace(".", ",")} 👷</span> : kan && a.kalkyle && a.kalkyle.timer > 0 && !b.sammendrag ? <input key={`${a.uid}-${b.mannskap}`} style={inp} type="number" min={0.5} step={0.5} defaultValue={b.mannskap ?? ""} onBlur={(e) => { const m = Number(e.target.value.replace(",", ".")); if (!(m > 0) || m === b.mannskap) return; sett(i, { varighet: Math.max(1, Math.ceil(a.kalkyle!.timer / (m * (vist.timerPerDag || 7.5)))), varighetMin: null }); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} /> : b.mannskap != null ? b.mannskap.toString().replace(".", ",") : ""}</div>}
+              {(kol.mannskap ?? harKalkyle) && <div style={celle} title={b.mannskap != null ? `${a.kalkyle ? `${Math.round(b.timer)} t fra kalkylen` : ""} ÷ arbeidstimene i varigheten = ${b.mannskap} personer i snitt – skriv inn mannskap, så følger varigheten (timene fra kalkylen ligger fast)` : undefined}>{tildeltFolk(a) > 0 ? <span title="Antall tildelte personer (Ressurser). Varigheten følger timene fra kalkylen.">{String(Math.round(tildeltFolk(a) * 10) / 10).replace(".", ",")} 👷</span> : kan && a.kalkyle && a.kalkyle.timer > 0 && !b.sammendrag ? <input key={`${a.uid}-${b.mannskap}`} style={inp} type="number" min={0.5} step={0.5} defaultValue={b.mannskap ?? ""} onBlur={(e) => { const m = Number(e.target.value.replace(",", ".")); if (!(m > 0) || m === b.mannskap) return; const tpd = vist.kalenderTid ? (vist.dagMin ?? 450) / 60 : vist.timerPerDag || 7.5; const t = a.kalkyle!.timer / m; sett(i, { varighet: Math.max(1, Math.ceil(t / tpd - 1e-6)), varighetMin: vist.kalenderTid ? Math.max(30, Math.round((t * 60) / 30) * 30) : null }); }} onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }} /> : b.mannskap != null ? b.mannskap.toString().replace(".", ",") : ""}</div>}
               {kol.kostnad && kostSynlig && <div style={celle}>{kr(b.kostnad)}</div>}
               {kol.slakk && <div style={{ ...celle, color: b.kritisk ? "#dc2626" : undefined }}>{b.slakk < 9999 ? `${b.slakk}d` : ""}</div>}
               {kol.frislakk && <div style={celle} title="Hvor mye aktiviteten kan skyves uten å flytte en etterfølger">{b.friSlakk != null ? `${b.friSlakk}d` : b.slakk < 9999 ? "–" : ""}</div>}
@@ -470,6 +518,9 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
               {px >= 9 && helgDager.map((k) => <div key={`h${k}`} style={{ position: "absolute", left: k * px, top: 0, bottom: 0, width: px, background: "rgba(100,116,139,0.08)" }} />)}
               {friPerioder.map((p) => { const w = Math.max(2, (p.b - p.a + 1) * px); return <div key={`f${p.a}`} title={p.navn} style={{ position: "absolute", left: p.a * px, top: 0, bottom: 0, width: w, background: "rgba(100,116,139,0.22)" }}>{w >= 40 && <span style={{ position: "absolute", top: 2, left: 3, right: 2, fontSize: 10, fontWeight: 700, color: "var(--text-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{p.navn}</span>}</div>; })}
               {iDag >= iso(startT) && iDag <= iso(sluttT) && <div style={{ position: "absolute", left: xAv(iDag), top: 0, bottom: 0, width: 2, background: "#ef4444", zIndex: 1 }} title="I dag" />}
+              {statusdato && <div style={{ position: "absolute", left: xAv(statusdato) + px, top: 0, bottom: 0, width: 2, background: "#2563eb", zIndex: 1 }} title={`Statusdato ${dTekst(statusdato)}`} />}
+              {statusdato && (() => { const sx = xAv(statusdato) + px; const pk = synlige.map((i, rad) => { const b = ber[i]; const a = vist.aktiviteter[i]; const f = fremdriftsPunkt(b, a.ferdig || 0, statusdato); const x0 = xAv(b.start), w = Math.max(px, xAv(b.slutt) - x0 + px); return `${f === "status" ? sx : x0 + f * w},${rad * RAD + RAD / 2}`; });
+                return <svg width={bredde} height={synlige.length * RAD} style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none", zIndex: 2 }}><polyline points={pk.join(" ")} fill="none" stroke="#2563eb" strokeWidth={1.6} /></svg>; })()}
               {visPiler && <Piler l={vist.aktiviteter} ber={ber} xAv={xAv} px={px} radAv={radAv} />}
               {synlige.map((i, rad) => { const a = vist.aktiviteter[i]; const b = ber[i]; const dx = draDx?.i === i ? draDx.dx : 0; const x0 = xAv(b.start) + (draDx?.i === i && draDx.type === "flytt" ? dx : 0);
                 const w = Math.max(px, xAv(b.slutt) - xAv(b.start) + px + (draDx?.i === i && draDx.type === "lengde" ? dx : 0)); const y = rad * RAD; const bs = plan.basis?.[a.uid];
@@ -500,6 +551,8 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
       {visning === "kalender" && <KalenderVisning l={vist.aktiviteter} ber={ber} synlige={synlige} mnd={kalMnd} setMnd={setKalMnd} kal={kal} velg={(i) => { setMerket(i); setVisning("gantt"); }} />}
       {visning === "ressurser" && <RessursVisning d={vist} ber={ber} kan={kan} kal={kal} endre={endre} prosjektId={prosjektId} />}
       {visning === "samtidighet" && <Samtidighet d={vist} ber={ber} kal={kal} merket={merket} velg={(i) => { setMerket(i); setVisning("gantt"); }} />}
+      {visning === "nettverk" && <PlanNettverk l={vist.aktiviteter} ber={ber} merket={merket} velg={(i) => { setMerket(i); setUtvalg([i]); }} />}
+      {sortering.k !== "ingen" && visning === "gantt" && <div style={{ fontSize: 12, color: "#1d4ed8" }}>{`Sortert etter ${SORTERINGER.find((x) => x[0] === sortering.k)?.[1].toLowerCase()} – sammendragene er skjult.`} <button className="secondary" style={knapp} onClick={() => setSortering({ k: "ingen", synk: false })}>Vis som planen</button></div>}
       {kopier && plan && <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.35)", zIndex: 900, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={() => setKopier(null)}>
         <div className="card" style={{ width: "min(480px, 92vw)", margin: 0, display: "grid", gap: 10 }} onClick={(e) => e.stopPropagation()}>
           <b>📤 Kopier planen til et prosjekt</b>
@@ -514,7 +567,8 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
         tittel={valgte().length > 1 ? `${valgte().length} aktiviteter valgt` : `${merket + 1}. ${vist.aktiviteter[merket].navn}`}
         valg={planMeny({ kan, kanStarte: !!plan?.styrer && !visRev && !okt, antall: valgte().length, inaktiv: !!vist.aktiviteter[merket].inaktiv,
           nyOver, nyUnder: (m) => nyRad(m), sammendrag: settInnSammendrag, innrykk, flytt, koble: kobleValgte, fjernKobling, prosent: merkProsent,
-          inaktiver: () => settValgte((a) => ({ inaktiv: !a.inaktiv })), dupliser, slett, info: () => setDetalj(merket), rullTil: () => rullTil(merket), start: startOkt,
+          inaktiver: () => settValgte((a) => ({ inaktiv: !a.inaktiv })), dupliser, slett: slettValgte, info: infoValgte, rullTil: () => rullTil(merket), start: startOkt,
+          kopier: () => kopierValgte(false), klipp: () => kopierValgte(true), lim: limInnHer, kanLime: harUtklipp,
           manuell: !!vist.aktiviteter[merket].manuell, modus: (m) => settModusFor(valgte(), m) })} />}
       {kolMeny && <Hoyremeny x={kolMeny.x} y={kolMeny.y} lukk={() => setKolMeny(null)} tittel={kolMeny.k === "navn" ? "Aktivitet" : kolMeny.k === "#" ? "Radnummer" : `Kolonne: ${KOLALLE.find((c) => c.k === kolMeny.k)?.navn ?? kolMeny.k}`} valg={[
         ...(kolMeny.k !== "navn" && kolMeny.k !== "#" ? [{ ikon: "🚫", tekst: "Skjul kolonnen", onClick: () => settKol(kolMeny.k, false) }] : []),
@@ -522,17 +576,22 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
         { ikon: "☰", tekst: "Velg kolonner …", onClick: () => setVisKol(true) },
         ...(KOLALLE.filter((c) => !valgteKol.includes(c)).length ? ["skille" as const, ...KOLALLE.filter((c) => !valgteKol.includes(c)).map((c) => ({ ikon: "＋", tekst: `Sett inn «${c.navn}»`, onClick: () => settKol(c.k, true) }))] : []),
       ]} />}
+      {gjentakApen && kan && <GjentakVindu start={statusdato ?? (iDag > vist.prosjektStart ? iDag : vist.prosjektStart)} datoer={(g) => gjentakDatoer(g, (k) => kal.erArbeidsdag(k))} lukk={() => setGjentakApen(false)}
+        ok={(g, l) => { let f = 0; endre((d) => { const x = settInnGjentak(d, g, l, merket); f = x.forste; return x.d; }); setGjentakApen(false); setTimeout(() => { setMerket(f); setUtvalg([f]); }, 0); }} />}
+      {flereApen && kan && <EndreFlereVindu antall={valgte().length} firmaer={[...new Set(vist.aktiviteter.map((a) => a.firma).filter(Boolean) as string[])].sort()} lukk={() => setFlereApen(false)} ok={endreFlere} />}
+      {statusApen && kan && <StatusVindu status={statusdato ?? iDag} lukk={() => setStatusApen(false)} ok={brukStatus} />}
       {detalj !== null && kan && data.aktiviteter[detalj] && <Detaljer a={data.aktiviteter[detalj]} b={ber[detalj]} ressurser={data.ressurser ?? []} lukk={() => setDetalj(null)} lagre={(del) => sett(detalj, del)} />}
-      <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{kan ? "Klikk på en rad for å velge den. Dra en stolpe for å flytte (låser start), dra høyre kant for å endre varighet. Forgjengere som i MS Project: 3 = start etter rad 3, 5SS+2d = start 2 dager etter at rad 5 starter, 7AA-1d = slutt dagen før rad 7 slutter, 4AS+3t = 3 timer etter, 6AS+50% = halve varigheten til rad 6. Enheter: d, t, min, u, mnd, ed (kalenderdager), %. Varighet er arbeidsdager. Rød kant = kritisk linje. Ctrl+Z angrer, Ctrl+Y gjør om." : "Bare prosjektledelsen kan endre planen."}{plan.endretAv ? ` · Sist endret av ${plan.endretAv}` : ""}</div>
+      <div style={{ fontSize: 12, color: "var(--text-muted)" }}>{kan ? "Klikk på en rad for å velge den. Dra en stolpe for å flytte (låser start), dra høyre kant for å endre varighet. Forgjengere som i MS Project: 3 = start etter rad 3, 5SS+2d = start 2 dager etter at rad 5 starter, 7AA-1d = slutt dagen før rad 7 slutter, 4AS+3t = 3 timer etter, 6AS+50% = halve varigheten til rad 6. Enheter: d, t, min, u, mnd, ed (kalenderdager), %. Varighet er arbeidsdager. Rød kant = kritisk linje. Ctrl+Z angrer, Ctrl+Y gjør om. Tastatur som i MS Project: Insert ny aktivitet, Delete slett, Ctrl+C/X/V kopier/klipp ut/lim inn, Alt+Shift+piltaster rykk inn/ut og flytt, Ctrl+F2 koble (Ctrl+Shift+F2 fjern), Shift+F2 informasjon." : "Bare prosjektledelsen kan endre planen."}{plan.endretAv ? ` · Sist endret av ${plan.endretAv}` : ""}</div>
     </>}
   </div>;
 }
 
 // Høyreklikkmenyen i planleggeren: de samme valgene som i verktøylinja, for aktiviteten(e) du høyreklikket på
 function planMeny(o: { kan: boolean; kanStarte: boolean; antall: number; inaktiv: boolean; nyOver: (m: boolean) => void; nyUnder: (m: boolean) => void; sammendrag: () => void; innrykk: (r: 1 | -1) => void; flytt: (r: 1 | -1) => void;
-  koble: () => void; fjernKobling: () => void; prosent: (v: number) => void; inaktiver: () => void; dupliser: () => void; slett: () => void; info: () => void; rullTil: () => void; start: () => void; manuell: boolean; modus: (m: boolean) => void }): MenyValg[] {
-  const les: MenyValg[] = [{ ikon: "ℹ", tekst: "Informasjon …", onClick: o.info }, { ikon: "👤", tekst: "Tildel ressurser …", onClick: o.info }, { ikon: "➜", tekst: "Rull til i Gantt", onClick: o.rullTil }];
-  if (!o.kan) return [{ ikon: "➜", tekst: "Rull til i Gantt", onClick: o.rullTil }, ...(o.kanStarte ? ["skille" as const, { ikon: "✏️", tekst: "Start redigering for å endre", onClick: o.start }] : [])];
+  koble: () => void; fjernKobling: () => void; prosent: (v: number) => void; inaktiver: () => void; dupliser: () => void; slett: () => void; info: () => void; rullTil: () => void; start: () => void; manuell: boolean; modus: (m: boolean) => void;
+  kopier: () => void; klipp: () => void; lim: () => void; kanLime: boolean }): MenyValg[] {
+  const les: MenyValg[] = [{ ikon: "ℹ", tekst: o.antall > 1 && o.kan ? `Endre de ${o.antall} valgte …` : "Informasjon …", onClick: o.info }, { ikon: "👤", tekst: "Tildel ressurser …", onClick: o.info }, { ikon: "➜", tekst: "Rull til i Gantt", onClick: o.rullTil }];
+  if (!o.kan) return [{ ikon: "⧉", tekst: "Kopier (Ctrl+C)", onClick: o.kopier }, { ikon: "➜", tekst: "Rull til i Gantt", onClick: o.rullTil }, ...(o.kanStarte ? ["skille" as const, { ikon: "✏️", tekst: "Start redigering for å endre", onClick: o.start }] : [])];
   const en = o.antall <= 1;
   return [
     { ikon: "＋", tekst: "Ny aktivitet over", onClick: () => o.nyOver(false) }, { ikon: "＋", tekst: "Ny aktivitet under", onClick: () => o.nyUnder(false) },
@@ -548,7 +607,9 @@ function planMeny(o: { kan: boolean; kanStarte: boolean; antall: number; inaktiv
     { tekst: "% fullført", rad: [0, 25, 50, 75, 100].map((v) => ({ tekst: `${v}`, onClick: () => o.prosent(v) })) },
     { ikon: "⊘", tekst: o.inaktiv ? "Aktiver" : "Inaktiver", onClick: o.inaktiver },
     { ikon: "⧉", tekst: "Dupliser", onClick: o.dupliser, av: !en },
-    { ikon: "🗑", tekst: "Slett", onClick: o.slett, farlig: true, av: !en },
+    "skille",
+    { ikon: "✂", tekst: "Klipp ut (Ctrl+X)", onClick: o.klipp }, { ikon: "⧉", tekst: "Kopier (Ctrl+C)", onClick: o.kopier }, { ikon: "📋", tekst: "Lim inn under (Ctrl+V)", onClick: o.lim, av: !o.kanLime },
+    { ikon: "🗑", tekst: o.antall > 1 ? `Slett de ${o.antall} valgte` : "Slett", onClick: o.slett, farlig: true },
     "skille", ...les,
   ];
 }

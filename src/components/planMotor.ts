@@ -16,7 +16,7 @@ export type Ressurs = { uid: number; navn: string; type: "arbeid" | "materiale" 
   kontaktId?: string | null; tilgj?: { stilling: number; turnus: { pa: number; av: number; start: string } | null; fravaer: { fra: string; til: string; type: string }[] } | null }; // kontaktId = ansatt (tilgjengelighet fra Ansatte), ellers egen tilgj
 export type PlanData = { prosjektStart: string; fridager: string[]; aktiviteter: PlanAkt[]; nesteUid: number; ressurser?: Ressurs[]; nesteRessurs?: number; timerPerDag?: number; felter?: { key: string; navn: string }[];
   kalenderTid?: KalenderDef | null; kalendere?: KalenderDef[]; dagMin?: number; prosjektStartTid?: string | null;
-  kostnader?: "av" | "ledelse" | "alle";
+  kostnader?: "av" | "ledelse" | "alle"; statusdato?: string | null; // statusdato: datoen fremdriften måles mot (fremdriftslinjen i Gantt)
   unntak?: PlanUnntak[]; arbeidsuke?: Record<number, Intervall[]> | null }; // som «Endre arbeidstid» i MS Project: navngitte unntak (fri eller arbeid) og arbeidstid per ukedag (0 = søndag) // hvem som ser kostnadene i planen (standard: prosjektledelsen) // kalenderTid: arbeidstid i timer – da regnes planen i minutter
 // Unntak i arbeidskalenderen (fellesferie, romjul, en lørdag med arbeid …). Uten tider = fri, med tider = arbeidsdag(er) med den arbeidstiden
 export type PlanUnntak = { navn: string; fra: string; til: string; tider?: Intervall[] | null };

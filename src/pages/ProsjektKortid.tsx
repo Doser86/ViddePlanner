@@ -7,7 +7,7 @@ import Hoyremeny from "../components/Hoyremeny";
 
 type Rad = { id: string; type: "seksjon" | "aktivitet"; tekst: string; firma: string; dager: string[]; hendelseId?: string | null; kilde?: number | null };
 type Hendelse = { id: string; tittel: string; start: string; type?: string };
-type Forslag = { uid: number; navn: string; firma: string; start: string | null; slutt: string | null; seksjon: string | null };
+type Forslag = { uid: number; navn: string; firma: string; start: string | null; slutt: string | null; seksjon: string | null; nr?: number };
 type Versjon = { id: string; nr: number; laget: string; lagetAv: string | null };
 type Data = { rader: Rad[]; revidert: string | null; revidertAv: string | null; styrer: boolean; revisjonNr: number; visHelg: boolean; prosjekt: { navn: string; nummer: string | null }; firmaer: string[]; festet?: { hendelseId: string; nr: number | null; tittel: string; start: string }[] };
 
@@ -41,6 +41,22 @@ function linjerIPerioden(l: Rad[], fra: string, til: string): Rad[] {
   }
   return ut;
 }
+// Sorterer så elementer med kjent plass (rang) kommer i den rekkefølgen; de uten rang blir liggende rett etter elementet de sto bak
+function etterRang<T>(l: T[], rang: (x: T) => number | undefined): T[] {
+  let sist = -1, n = 0; const k = l.map((x, i) => { const r = rang(x); if (r !== undefined) { sist = r; n = 0; return { r, n: 0, i }; } n++; return { r: sist, n, i }; });
+  return k.sort((a, b) => a.r - b.r || a.n - b.n || a.i - b.i).map((x) => l[x.i]);
+}
+// «Hent fra fremdrift»: overskriftene i hovedplanens rekkefølge, og aktivitetene fra fremdriften i planens rekkefølge innenfor overskriften.
+// Egne overskrifter og linjer blir liggende etter den de sto under/bak. Linjer før første overskrift blir stående øverst.
+function ordneEtterHovedplan(l: Rad[], seksjoner: string[], nrAv: Map<number, number>): Rad[] {
+  const sRang = new Map(seksjoner.map((s, i) => [s.trim().toLowerCase(), i]));
+  const blokker: { s: Rad | null; a: Rad[] }[] = [{ s: null, a: [] }];
+  for (const z of l) { if (z.type === "seksjon") blokker.push({ s: z, a: [] }); else blokker[blokker.length - 1].a.push(z); }
+  const [forst, ...resten] = blokker;
+  const sortert = etterRang(resten, (b) => sRang.get((b.s?.tekst ?? "").trim().toLowerCase()));
+  return [forst, ...sortert].flatMap((b) => [...(b.s ? [b.s] : []), ...etterRang(b.a, (z) => (z.kilde != null ? nrAv.get(z.kilde) : undefined))]);
+}
+const nrFra = (l: Forslag[]) => new Map(l.filter((a) => a.nr != null).map((a) => [a.uid, a.nr!]));
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
 export default function ProsjektKortid({ prosjektId }: { prosjektId: string }) {
@@ -57,7 +73,7 @@ export default function ProsjektKortid({ prosjektId }: { prosjektId: string }) {
   useEffect(() => { const t = (e: KeyboardEvent) => { const el = e.target as HTMLElement | null; const iFelt = !!(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable)); const k = e.key.toLowerCase(); if (iFelt || !(e.ctrlKey || e.metaKey)) return; if (k === "z" && !e.shiftKey) { e.preventDefault(); angre(); } else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); gjorOm(); } }; window.addEventListener("keydown", t); return () => window.removeEventListener("keydown", t); }, []);
   const [start, setStart] = useState(() => mandag(new Date())); const [logo, setLogo] = useState<string | null>(null); const [feil, setFeil] = useState(""); const [lagrer, setLagrer] = useState(false);
   const [versjoner, setVersjoner] = useState<Versjon[]>([]); const [visRev, setVisRev] = useState<(Versjon & { rader: Rad[]; visHelg?: boolean }) | null>(null); const [auto, setAuto] = useState(""); const [helgValg, setHelgValg] = useState(false); const [kryssValg, setKryssValg] = useState(false); const [antallUker, setAntallUker] = useState(3);
-  const [forslag, setForslag] = useState<{ plan: string | null; l: Forslag[]; valgt: Set<number> } | null>(null);
+  const [forslag, setForslag] = useState<{ plan: string | null; l: Forslag[]; valgt: Set<number>; seksjoner: string[]; nr: Map<number, number> } | null>(null);
   // Linjer tatt med fra forrige plan: dagene i forrige periode er planlagt her og endres ikke av fremdriften – bare nye dager utenfor kan fylles inn
   const kjent = useRef<Map<string, [string, string]>>(new Map());
   // Ny plan: seksjonen hver aktivitet sto i før (aktiviteter fra fremdriften havner der igjen), og seksjoner som står tomme etter overføringen
@@ -109,7 +125,7 @@ export default function ProsjektKortid({ prosjektId }: { prosjektId: string }) {
       if (n) setEndret(true);
       // Aktiviteter i de nye dagene som ikke finnes i planen: foreslå dem (huket av) i «Fra hovedfremdrift»
       setRader((rs) => { const nyeAkt = l.filter((y) => !rs.some((z) => z.type === "aktivitet" && (z.kilde === y.uid || (z.kilde == null && z.tekst.trim().toLowerCase() === y.navn.trim().toLowerCase()))));
-        if (nyeAkt.length) setForslag({ plan: x?.plan ?? null, l: nyeAkt, valgt: new Set(nyeAkt.map((y) => y.uid)) }); return rs; });
+        if (nyeAkt.length) setForslag({ plan: x?.plan ?? null, l: nyeAkt, valgt: new Set(nyeAkt.map((y) => y.uid)), seksjoner: Array.isArray(x?.seksjoner) ? x.seksjoner : [], nr: nrFra(l) }); return rs; });
     }).catch(() => {});
   }, [dager, d]);
   // Ny kalenderhendelse fra en aktivitet, og hele planen festet til en hendelse
@@ -136,7 +152,7 @@ export default function ProsjektKortid({ prosjektId }: { prosjektId: string }) {
   async function hentForslag() {
     const r = await api(`/prosjekt-kortid/${prosjektId}/forslag?fra=${iso(dager[0])}&til=${iso(dager[dager.length - 1])}`); const x = await r.json().catch(() => ({}));
     if (!r.ok) { setFeil(x.feil || "Fant ingen hovedfremdrift"); return; }
-    setForslag({ plan: x.plan ?? null, l: x.aktiviteter ?? [], valgt: new Set((x.aktiviteter ?? []).map((a: Forslag) => a.uid)) });
+    setForslag({ plan: x.plan ?? null, l: x.aktiviteter ?? [], valgt: new Set((x.aktiviteter ?? []).map((a: Forslag) => a.uid)), seksjoner: Array.isArray(x.seksjoner) ? x.seksjoner : [], nr: nrFra(x.aktiviteter ?? []) });
   }
   function leggTilForslag() {
     if (!forslag) return; let l = [...rader];
@@ -151,6 +167,7 @@ export default function ProsjektKortid({ prosjektId }: { prosjektId: string }) {
       l = settInn(l, sid, { id: nyId(), type: "aktivitet", tekst: a.navn, firma: a.firma, dager: dg, kilde: a.uid });
     }
     l = l.filter((z, i) => z.type !== "seksjon" || !tommeSeks.current.has(z.id) || l[i + 1]?.type === "aktivitet");
+    if (forslag.seksjoner.length) l = ordneEtterHovedplan(l, forslag.seksjoner, forslag.nr);
     // Valgt: linjer uten kryss i ukene som vises, fjernes – og seksjoner som blir tomme av det
     if (fjernTomme) { const dg = new Set(dager.map(iso)); const hadde = new Set(l.filter((z, i) => z.type === "seksjon" && l[i + 1]?.type === "aktivitet").map((z) => z.id));
       l = l.filter((z) => z.type !== "aktivitet" || z.dager.some((k) => dg.has(k))); l = l.filter((z, i) => z.type !== "seksjon" || !hadde.has(z.id) || l[i + 1]?.type === "aktivitet"); }

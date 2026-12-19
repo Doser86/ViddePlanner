@@ -18,10 +18,13 @@ Part of the Vidde family — **ViddeMail**, **ViddePDF**, **ViddePlanner**, **Vi
 - Dependencies FS/SS/FF/SF with lead/lag, constraints, deadlines, milestones
 - Critical path, free slack, resource levelling, baseline, % complete, actual dates
 - Resources with working time / rotation / absence, resource sheet, resource usage and overallocation, cost
-- Views: Gantt, timeline, calendar, resources, reports, concurrency
-- **Three-week plan** (look-ahead) with sections, company colours, week count, undo/redo, A3 printing, "pull from master schedule"
+- Views: Gantt, timeline, calendar, resources, reports, concurrency, network diagram
+- Copy / cut / paste tasks, recurring tasks, edit several tasks at once, sorting, keyboard shortcuts like MS Project
+- Status date with progress line, "update project to status date", Excel (CSV) export
+- **Three-week plan** (look-ahead) with sections, company colours, week count, undo/redo, A3 printing, "pull from master schedule" (always keeps the order of the master schedule)
 - Import / export **MS Project XML**; `.mpp` / `.mpx` / `.xer` import when Java/MPXJ is installed
-- Light and dark theme
+- Light and dark theme, side rail layout matching the rest of the Vidde family
+- Update window: new versions are found and installed from inside the app
 - Everything stored locally in `.nplan` files
 
 ![Three-week plan](docs/screenshots/three-week-plan-en.png)
