@@ -36,15 +36,28 @@ Get the latest build from **[Releases](../../releases/latest)**:
 
 | Platform | File |
 |----------|------|
-| Linux (Zorin / Ubuntu / Debian) | `.deb` |
+| Linux (Zorin / Ubuntu / Debian / Mint) | `.deb` |
+| Linux (Fedora) | `.rpm` |
+| Linux (Bazzite / Fedora Atomic – recommended) | `.flatpak` |
 | Linux (portable) | `.AppImage` |
 | Windows | `.exe` |
 | macOS | `.dmg` |
 
 **Zorin / Ubuntu:**
 ```
-sudo apt install ~/Downloads/nordplanner_<version>_amd64.deb
+sudo apt install ~/Downloads/ViddePlanner_<version>_amd64.deb
 ```
+
+**Fedora:**
+```
+sudo dnf install ~/Downloads/ViddePlanner_<version>_x86_64.rpm
+```
+
+**Bazzite / Fedora Atomic:**
+```
+flatpak install --user ~/Downloads/ViddePlanner-<version>-x86_64.flatpak
+```
+Plans and settings are shared between the package formats.
 
 ## For MTN-reg customers
 
