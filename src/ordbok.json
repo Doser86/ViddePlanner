@@ -38426,5 +38426,10 @@
 "Tidlig topp": ["Early peak", "Früher Gipfel", "Wczesny szczyt"],
 "Sen topp": ["Late peak", "Später Gipfel", "Późny szczyt"],
 "Klokke": ["Bell", "Glocke", "Dzwon"],
-"Skilpadde": ["Turtle", "Schildkröte", "Żółw"]
+"Skilpadde": ["Turtle", "Schildkröte", "Żółw"],
+"Planen er tom": ["The plan is empty", "Der Plan ist leer", "Plan jest pusty"],
+"＋ Legg til første aktivitet": ["＋ Add the first task", "＋ Ersten Vorgang hinzufügen", "＋ Dodaj pierwsze zadanie"],
+"Eller trykk Insert-tasten. En plan fra MS Project kan hentes inn under Fil.": ["Or press the Insert key. A plan from MS Project can be imported under File.", "Oder drücken Sie die Einfg-Taste. Ein Plan aus MS Project kann unter Datei importiert werden.", "Lub naciśnij klawisz Insert. Plan z MS Project można zaimportować w menu Plik."],
+"Trykk «Start redigering» for å legge inn aktiviteter.": ["Press “Start editing” to add tasks.", "Drücken Sie „Bearbeiten starten“, um Vorgänge hinzuzufügen.", "Naciśnij „Rozpocznij edycję”, aby dodać zadania."],
+"Du kan bare lese denne planen.": ["You can only read this plan.", "Sie können diesen Plan nur lesen.", "Możesz tylko czytać ten plan."]
 }
