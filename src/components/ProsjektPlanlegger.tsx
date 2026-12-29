@@ -234,8 +234,10 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
 
   // Tidslinje
   const startT = useMemo(() => { const s = ber.length ? Math.min(...ber.map((b) => fraIso(b.start).getTime())) : fraIso(vist.prosjektStart).getTime(); const d = new Date(s - 7 * DAG); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d; }, [ber, vist]);
-  const sluttT = useMemo(() => { const s = ber.length ? Math.max(...ber.map((b) => fraIso(b.slutt).getTime())) : fraIso(vist.prosjektStart).getTime() + 60 * DAG; return new Date(s + 21 * DAG); }, [ber, vist]);
-  const dagerTot = Math.ceil((sluttT.getTime() - startT.getTime()) / DAG) + 1; const px = pxEgen ?? (zoom === 3 ? Math.max(1, Math.floor(1150 / dagerTot)) : ZOOM[zoom][1]); pxRef.current = px; const bredde = Math.round(dagerTot * px); maksRef.current = { g: Math.max(0, bredde - ganttVis), t: Math.max(0, tabInnB - tabW) };
+  const sluttT0 = useMemo(() => { const s = ber.length ? Math.max(...ber.map((b) => fraIso(b.slutt).getTime())) : fraIso(vist.prosjektStart).getTime() + 60 * DAG; return new Date(s + 21 * DAG); }, [ber, vist]);
+  const dagerTot0 = Math.ceil((sluttT0.getTime() - startT.getTime()) / DAG) + 1; const px = pxEgen ?? (zoom === 3 ? Math.max(1, Math.floor(Math.max(1150, ganttVis) / dagerTot0)) : ZOOM[zoom][1]);
+  // Tidsaksen fyller alltid hele bredden (som MS Project), også når planen er kort
+  const dagerTot = Math.max(dagerTot0, Math.ceil(ganttVis / px) + 1); const sluttT = new Date(startT.getTime() + (dagerTot - 1) * DAG); pxRef.current = px; const bredde = Math.round(dagerTot * px); maksRef.current = { g: Math.max(0, bredde - ganttVis), t: Math.max(0, tabInnB - tabW) };
   const xAv = (s: string) => Math.round((fraIso(s).getTime() - startT.getTime()) / DAG) * px;
   // Fridager med navn (helligdager og unntak fra 🗓 Endre arbeidstid) som sammenhengende perioder (dagnummer fra planens første dag), og helgedager utenfor dem.
   // Periodene tegnes grå i bakgrunnen og splitter stolpene, som delte stolper i MS Project; helg splitter ikke.
