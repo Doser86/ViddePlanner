@@ -38347,5 +38347,10 @@
 "Skriv navnet ditt, signer, kryss av og tast inn koden": ["Enter your name, sign, tick the box and enter the code", "Namen eingeben, unterschreiben, ankreuzen und Code eingeben", "Wpisz imię i nazwisko, podpisz, zaznacz pole i wpisz kod"],
 "Avtalen kan ikke signeres (allerede signert eller trukket tilbake)": ["The agreement cannot be signed (already signed or withdrawn)", "Der Vertrag kann nicht unterschrieben werden (bereits unterschrieben oder zurückgezogen)", "Umowy nie można podpisać (już podpisana lub wycofana)"],
 "Koden er utløpt – prøv på nytt": ["The code has expired – try again", "Der Code ist abgelaufen – versuchen Sie es erneut", "Kod wygasł – spróbuj ponownie"],
-"Avtalen er allerede signert": ["The agreement is already signed", "Der Vertrag ist bereits unterschrieben", "Umowa jest już podpisana"]
+"Avtalen er allerede signert": ["The agreement is already signed", "Der Vertrag ist bereits unterschrieben", "Umowa jest już podpisana"],
+"✓ Ferdig redigering": ["✓ Done editing", "✓ Bearbeitung beenden", "✓ Zakończ edycję"],
+"Lagre og lås planen": ["Save and lock the plan", "Plan speichern und sperren", "Zapisz i zablokuj plan"],
+"Planen er låst så ingen endrer den ved et uhell – trykk for å endre": ["The plan is locked so nobody changes it by accident – click to edit", "Der Plan ist gesperrt, damit ihn niemand versehentlich ändert – zum Bearbeiten klicken", "Plan jest zablokowany, aby nikt go przypadkiem nie zmienił – kliknij, aby edytować"],
+"Planen fra denne fila fantes allerede – den er åpnet": ["A plan from this file already existed – it has been opened", "Ein Plan aus dieser Datei existierte bereits – er wurde geöffnet", "Plan z tego pliku już istniał – został otwarty"],
+"Kunne ikke lese planen": ["Could not read the plan", "Der Plan konnte nicht gelesen werden", "Nie można odczytać planu"]
 }

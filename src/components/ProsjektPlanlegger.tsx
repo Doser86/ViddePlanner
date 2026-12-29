@@ -34,7 +34,7 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
   const [valgt, setValgt] = useState<string | null>(null); const [plan, setPlan] = useState<Plan | null>(null); const [data, setData] = useState<PlanData>(tomPlan());
   const [feil, setFeil] = useState(""); const [status, setStatus] = useState(""); const [endret, setEndret] = useState(false);
   const [merket, setMerket] = useState<number | null>(null); const [zoom, setZoom] = useState(1); const [visKritisk, setVisKritisk] = useState(true); const [visBasis, setVisBasis] = useState(true);
-  const [ny, setNy] = useState<null | { navn: string; kilde: string; medRessurser?: boolean }>(null); const [kilder, setKilder] = useState<{ id: string; navn: string }[]>([]);
+  const [ny, setNy] = useState<null | { navn: string; kilde: string; medRessurser?: boolean }>(null); const [kilder, setKilder] = useState<{ id: string; navn: string; sti: string | null }[]>([]);
   const [revisjoner, setRevisjoner] = useState<{ id: string; nr: number; laget: string; lagetAv: string | null; kommentar: string | null }[]>([]); const [visRev, setVisRev] = useState<{ nr: number; data: PlanData; tekst?: string } | null>(null);
   const [kildeVer, setKildeVer] = useState<{ id: string; opprettet: string; versjon: number | null; lastetOppAv: string | null; endring: string | null }[]>([]); const [fvValgt, setFvValgt] = useState("");
   useEffect(() => { setKildeVer([]); setFvValgt(""); if (!plan?.id || !plan.kildeSti) return; api(`/prosjekt-plan/${plan.id}/kildeversjoner`).then((r) => (r.ok ? r.json() : [])).then((l) => setKildeVer(Array.isArray(l) ? l : [])).catch(() => {}); }, [plan?.id, plan?.kildeSti, plan?.endret]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -131,12 +131,17 @@ export default function ProsjektPlanlegger({ prosjektId, forprosjekt }: { prosje
   function settSlutt(i: number, s: string) { if (!s) return; const b = ber[i]; const v = kal.mellom(b.start, s); if (v >= 1) sett(i, { varighet: v }); }
 
   // Planer: ny (fra bunnen eller import), revisjon, basisplan, slett
-  async function apneNy() { setNy({ navn: "Fremdriftsplan", kilde: "" }); const r = await api(`${FREMDRIFT}/prosjekt/${prosjektId}`).catch(() => null); const x = r?.ok ? await j(r) : []; const l = Array.isArray(x) ? x : Array.isArray(x?.planer) ? x.planer : []; setKilder(l.map((p: any) => ({ id: p.id, navn: p.navn || p.sti || "Plan" }))); }
+  async function apneNy() { setNy({ navn: "Fremdriftsplan", kilde: "" }); const r = await api(`${FREMDRIFT}/prosjekt/${prosjektId}`).catch(() => null); const x = r?.ok ? await j(r) : []; const l = Array.isArray(x) ? x : Array.isArray(x?.planer) ? x.planer : []; setKilder(l.map((p: any) => ({ id: p.id, navn: p.navn || p.sti || "Plan", sti: typeof p.sti === "string" ? p.sti : null }))); }
   async function lagNy() {
     if (!ny) return; let d = tomPlan();
     if (ny.kilde === "fil") { if (!fil) { setFeil("Velg en prosjektfil"); return; } setLaster(true); setFeil("");
       try { const r = await fetch(`${apiUrl()}/prosjekt-plan/prosjekt/${prosjektId}/import?navn=${encodeURIComponent(ny.navn)}&filnavn=${encodeURIComponent(fil.name)}`, { method: "POST", headers: { Authorization: `Bearer ${token()}`, "Content-Type": "application/octet-stream" }, body: fil });
         const x = await j(r); if (!r.ok) { setFeil(x.feil || "Kunne ikke lese fila"); return; } setNy(null); setFil(null); setValgt(x.id); hentListe(); setStatus(`Importert: ${x.antall} aktiviteter${x.ressurser ? `, ${x.ressurser} ressurser` : ""}${x.basis ? ", med basisplan" : ""}`); } finally { setLaster(false); } return; }
+    // Innlest plan med fil: fila leses på nytt med alt (fag/firma, ressurser, forsinkelser, låste aktiviteter, kalender)
+    const kildeFil = ny.kilde ? kilder.find((q) => q.id === ny.kilde)?.sti ?? null : null;
+    if (kildeFil) { setLaster(true); setFeil("");
+      try { const r = await api(`/prosjekt-plan/prosjekt/${prosjektId}/fra-fil`, { method: "POST", body: JSON.stringify({ sti: kildeFil, navn: ny.navn }) }); const x = await j(r);
+        if (!r.ok) { setFeil(x.feil || "Kunne ikke lese planen"); return; } setNy(null); setValgt(x.id); hentListe(); setStatus(x.fantes ? "Planen fra denne fila fantes allerede – den er åpnet" : `Importert: ${x.antall} aktiviteter`); } finally { setLaster(false); } return; }
     if (ny.kilde) { const r = await api(`${FREMDRIFT}/${ny.kilde}`); const x = await j(r); const akt: any[] = x?.data?.aktiviteter ?? x?.aktiviteter ?? []; if (!r.ok || !akt.length) { setFeil("Fant ingen aktiviteter i planen"); return; } d = importer(akt, x?.data?.start ?? x?.start ?? null); }
     if (ny.medRessurser !== false && !(d.ressurser ?? []).length) { const rb = await api("/prosjekt-plan/bibliotek/ressurser").catch(() => null); const xb = rb?.ok ? await j(rb) : null; const lb: any[] = Array.isArray(xb?.ressurser) ? xb.ressurser : []; if (lb.length) d = { ...d, ressurser: lb.map((q, k) => ({ ...q, uid: k + 1 })), nesteRessurs: lb.length + 1 }; }
     const r = await api(`/prosjekt-plan/prosjekt/${prosjektId}`, { method: "POST", body: JSON.stringify({ navn: ny.navn, data: d }) }); const x = await j(r); if (!r.ok) { setFeil(x.feil || "Kunne ikke lage planen"); return; }

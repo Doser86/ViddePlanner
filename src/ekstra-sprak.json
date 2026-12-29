@@ -145,5 +145,11 @@
   "Avbryt": { "en": "Cancel", "sv": "Avbryt", "da": "Annuller", "de": "Abbrechen", "pl": "Anuluj" },
   "Slettet": { "en": "Deleted", "sv": "Raderad", "da": "Slettet", "de": "Gelöscht", "pl": "Usunięto" },
   "Lukk": { "en": "Close", "sv": "Stäng", "da": "Luk", "de": "Schließen", "pl": "Zamknij" },
-  "Laster …": { "en": "Loading …", "sv": "Laddar …", "da": "Indlæser …", "de": "Wird geladen …", "pl": "Ładowanie …" }
+  "Laster …": { "en": "Loading …", "sv": "Laddar …", "da": "Indlæser …", "de": "Wird geladen …", "pl": "Ładowanie …" },
+  "✏️ Rediger": {"en": "✏️ Edit", "sv": "✏️ Redigera", "da": "✏️ Rediger", "de": "✏️ Bearbeiten", "pl": "✏️ Edytuj"},
+  "✓ Ferdig redigering": {"en": "✓ Done editing", "sv": "✓ Klar med redigering", "da": "✓ Færdig med redigering", "de": "✓ Bearbeitung beenden", "pl": "✓ Zakończ edycję"},
+  "Lagre og lås planen": {"en": "Save and lock the plan", "sv": "Spara och lås planen", "da": "Gem og lås planen", "de": "Plan speichern und sperren", "pl": "Zapisz i zablokuj plan"},
+  "Planen er låst så ingen endrer den ved et uhell – trykk for å endre": {"en": "The plan is locked so nobody changes it by accident – click to edit", "sv": "Planen är låst så att ingen ändrar den av misstag – tryck för att ändra", "da": "Planen er låst, så ingen ændrer den ved et uheld – tryk for at ændre", "de": "Der Plan ist gesperrt, damit ihn niemand versehentlich ändert – zum Bearbeiten klicken", "pl": "Plan jest zablokowany, aby nikt go przypadkiem nie zmienił – kliknij, aby edytować"},
+  "Planen fra denne fila fantes allerede – den er åpnet": {"en": "A plan from this file already existed – it has been opened", "sv": "Planen från den här filen fanns redan – den har öppnats", "da": "Planen fra denne fil fandtes allerede – den er åbnet", "de": "Ein Plan aus dieser Datei existierte bereits – er wurde geöffnet", "pl": "Plan z tego pliku już istniał – został otwarty"},
+  "Kunne ikke lese planen": {"en": "Could not read the plan", "sv": "Kunde inte läsa planen", "da": "Kunne ikke læse planen", "de": "Der Plan konnte nicht gelesen werden", "pl": "Nie można odczytać planu"}
 }
