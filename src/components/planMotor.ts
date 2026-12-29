@@ -6,22 +6,51 @@ import { beregnTid, datoAv, fraTid, tilTid, TidKalender, type KalenderDef, type 
 export type LenkeType = "FS" | "SS" | "FF" | "SF";
 export type Lenke = { uid: number; type: LenkeType; lag: number; lagMin?: number; lagKalender?: boolean }; // lagMin: forsinkelse i arbeidsminutter (importert fra MS Project)
 export type Begrensning = "ASAP" | "SNET" | "MSO" | "FNET" | "SNLT" | "FNLT" | "MFO";
-export type Tildeling = { ressurs: number; enheter: number };
+// kontur: hvordan arbeidet fordeles over aktiviteten (som «Arbeidskontur» i MS Project). Uten = jevnt (flat).
+export type Kontur = "flat" | "bak" | "foran" | "dobbel" | "tidlig" | "sen" | "klokke" | "skilpadde";
+export type Tildeling = { ressurs: number; enheter: number; kontur?: Kontur | null };
+// Delt aktivitet (som «Del aktivitet» i MS Project): etter «etter» arbeidsdager kommer en pause på «pause» arbeidsdager
+export type Del = { etter: number; pause: number };
+// Oppgavetype (som MS Project): «enheter» (fast enheter), «varighet» (fast varighet) eller «arbeid» (fast arbeid). Uten = som før (arbeidet følger varigheten)
+export type Oppgavetype = "enheter" | "varighet" | "arbeid";
 export type PlanAkt = { uid: number; navn: string; niva: number; varighet: number; start?: string | null; begrensning?: Begrensning; begrensningDato?: string | null; frist?: string | null;
   forgjengere: Lenke[]; ferdig: number; faktiskStart?: string | null; faktiskSlutt?: string | null; firma?: string | null; notat?: string | null; tildelinger?: Tildeling[]; fastKostnad?: number | null; inaktiv?: boolean; egne?: Record<string, string>;
+  oppgavetype?: Oppgavetype | null; innsats?: boolean; deler?: Del[] | null; budsjett?: number | null; delprosjekt?: { planId: string; navn: string; hentet: string } | null;
   // Planlegging i timer (som MS Project): varighet i arbeidsminutter, klokkeslett, manuelt planlagt, egen kalender og utjevningsforsinkelse
   kalkyle?: { kalkyleId: string; postId: string; timer: number; kostnad: number | null } | null; // fra kalkylen: timene ligger fast – mannskapet følger varigheten
   varighetMin?: number | null; begrensningTid?: string | null; faktiskStartTid?: string | null; faktiskSluttTid?: string | null; manuell?: boolean; manuellStart?: string | null; manuellSlutt?: string | null; kalender?: number | null; utjevning?: number | null };
-export type Ressurs = { uid: number; navn: string; type: "arbeid" | "materiale" | "kostnad"; maks: number; sats: number; gruppe?: string | null; kalender?: number | null;
+export type Ressurs = { uid: number; navn: string; type: "arbeid" | "materiale" | "kostnad"; maks: number; sats: number; gruppe?: string | null; kalender?: number | null; satser?: { fra: string; sats: number }[] | null; // satser: ny timesats fra en dato (som kostnadssatser i MS Project)
   kontaktId?: string | null; tilgj?: { stilling: number; turnus: { pa: number; av: number; start: string } | null; fravaer: { fra: string; til: string; type: string }[] } | null }; // kontaktId = ansatt (tilgjengelighet fra Ansatte), ellers egen tilgj
 export type PlanData = { prosjektStart: string; fridager: string[]; aktiviteter: PlanAkt[]; nesteUid: number; ressurser?: Ressurs[]; nesteRessurs?: number; timerPerDag?: number; felter?: { key: string; navn: string }[];
   kalenderTid?: KalenderDef | null; kalendere?: KalenderDef[]; dagMin?: number; prosjektStartTid?: string | null;
   kostnader?: "av" | "ledelse" | "alle"; statusdato?: string | null; // statusdato: datoen fremdriften måles mot (fremdriftslinjen i Gantt)
-  unntak?: PlanUnntak[]; arbeidsuke?: Record<number, Intervall[]> | null }; // som «Endre arbeidstid» i MS Project: navngitte unntak (fri eller arbeid) og arbeidstid per ukedag (0 = søndag) // hvem som ser kostnadene i planen (standard: prosjektledelsen) // kalenderTid: arbeidstid i timer – da regnes planen i minutter
+  unntak?: PlanUnntak[]; arbeidsuke?: Record<number, Intervall[]> | null;
+  // Basisplan 1–10 (basisplan 0 lagres på planen på serveren) og prosjektets budsjett
+  basiser?: Record<string, Basis> | null; budsjett?: number | null };
+export type Basis = { navn: string; dato: string; v: Record<string, { s: string; e: string; k?: number; t?: number }> }; // som «Endre arbeidstid» i MS Project: navngitte unntak (fri eller arbeid) og arbeidstid per ukedag (0 = søndag) // hvem som ser kostnadene i planen (standard: prosjektledelsen) // kalenderTid: arbeidstid i timer – da regnes planen i minutter
 // Unntak i arbeidskalenderen (fellesferie, romjul, en lørdag med arbeid …). Uten tider = fri, med tider = arbeidsdag(er) med den arbeidstiden
 export type PlanUnntak = { navn: string; fra: string; til: string; tider?: Intervall[] | null };
 export type Beregnet = { vedDagslutt?: boolean; es: number; ef: number; start: string; slutt: string; sammendrag: boolean; milepael: boolean; slakk: number; kritisk: boolean; nr: number; wbs: string;
-  timer: number; kostnad: number; konflikt: string | null; startTid?: string; sluttTid?: string; friSlakk?: number; mannskap?: number };
+  timer: number; kostnad: number; konflikt: string | null; startTid?: string; sluttTid?: string; friSlakk?: number; mannskap?: number; pauser?: { fra: string; til: string }[] };
+// Sats for en ressurs på en dato (siste sats med fra-dato på eller før datoen, ellers grunnsatsen)
+export function satsPaa(r: Ressurs, dato: string): number { let s = r.sats || 0; let f = ""; for (const x of r.satser ?? []) if (x.fra <= dato && x.fra >= f) { f = x.fra; s = x.sats; } return s; }
+// Vekt per arbeidsdag for en arbeidskontur (snittet er 1, så det samlede arbeidet ikke endres). t = 0…1 gjennom aktiviteten.
+export const KONTURER: [Kontur, string][] = [["flat", "Jevn"], ["bak", "Mest på slutten"], ["foran", "Mest i starten"], ["dobbel", "To topper"], ["tidlig", "Tidlig topp"], ["sen", "Sen topp"], ["klokke", "Klokke"], ["skilpadde", "Skilpadde"]];
+function konturForm(k: Kontur | null | undefined, t: number): number {
+  switch (k) { case "bak": return 0.2 + 1.6 * t; case "foran": return 1.8 - 1.6 * t; case "dobbel": return 0.4 + Math.abs(Math.sin(t * Math.PI * 2)) * 1.2; case "tidlig": return t < 0.3 ? 0.5 + t * 5 : 2 - (t - 0.3) * 2.2;
+    case "sen": return t > 0.7 ? 0.5 + (1 - t) * 5 : 0.46 + t * 2.2; case "klokke": return 0.15 + Math.sin(t * Math.PI) * 1.4; case "skilpadde": return 0.6 + Math.sin(t * Math.PI) * 0.7; default: return 1; }
+}
+export function konturVekter(k: Kontur | null | undefined, n: number): number[] {
+  if (n <= 0) return []; if (!k || k === "flat") return new Array(n).fill(1);
+  const v = Array.from({ length: n }, (_, i) => Math.max(0.05, konturForm(k, (i + 0.5) / n))); const snitt = v.reduce((a, b) => a + b, 0) / n; return v.map((x) => x / snitt);
+}
+// Pausene i en delt aktivitet som arbeidsdag-nummer (relativt til starten): [fra, til] inklusive. Sum = antall pausedager.
+export function pauseDager(a: PlanAkt): { fra: number; til: number }[] {
+  const ut: { fra: number; til: number }[] = []; let flytt = 0; const v = Math.max(0, Math.round(a.varighet || 0));
+  for (const d of [...(a.deler ?? [])].filter((x) => x && x.pause > 0 && x.etter > 0 && x.etter < v).sort((x, y) => x.etter - y.etter)) { const f = d.etter + flytt; ut.push({ fra: f, til: f + Math.round(d.pause) - 1 }); flytt += Math.round(d.pause); }
+  return ut;
+}
+export const pauseSum = (a: PlanAkt) => pauseDager(a).reduce((s, p) => s + p.til - p.fra + 1, 0);
 export const BEGRENSNINGER: [Begrensning, string][] = [["ASAP", "Så snart som mulig"], ["SNET", "Start ikke tidligere enn"], ["MSO", "Må starte på"], ["FNET", "Slutt ikke tidligere enn"], ["SNLT", "Start ikke senere enn"], ["FNLT", "Slutt ikke senere enn"], ["MFO", "Må slutte på"]];
 
 export const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -97,7 +126,8 @@ export function beregn(d: PlanData): { r: Beregnet[]; kal: Kalender; feil: strin
   const pos = new Map(l.map((a, i) => [a.uid, i])); const sum = l.map((_, i) => erSammendrag(l, i));
   const forfedre: number[][] = l.map(() => []); { const st: number[] = []; for (let i = 0; i < n; i++) { while (st.length && l[st[st.length - 1]].niva >= l[i].niva) st.pop(); forfedre[i] = [...st]; st.push(i); } }
   const p0 = kal.til(d.prosjektStart);
-  const dur = l.map((a, i) => (sum[i] || a.inaktiv ? 0 : Math.max(0, Math.round(a.varighet || 0))));
+  const arb = l.map((a, i) => (sum[i] || a.inaktiv ? 0 : Math.max(0, Math.round(a.varighet || 0)))); // arbeidsdager i aktiviteten
+  const dur = l.map((a, i) => (arb[i] > 0 ? arb[i] + pauseSum(a) : arb[i])); // tidsrommet den bruker (med pausene i en delt aktivitet)
   const ES = new Array(n).fill(p0), EF = new Array(n).fill(p0);
   const lenkeKrav = (i: number): number => { let k = -1e9; const di = Math.max(dur[i], 1);
     for (const f of l[i].forgjengere ?? []) { const j = pos.get(f.uid); if (j === undefined || j === i || l[j].inaktiv) continue; const lag = Math.round(f.lag || 0);
@@ -143,8 +173,11 @@ export function beregn(d: PlanData): { r: Beregnet[]; kal: Kalender; feil: strin
   const wbs: string[] = []; { const teller: number[] = []; for (let i = 0; i < n; i++) { const nv = l[i].niva; teller.length = nv + 1; teller[nv] = (teller[nv] ?? 0) + 1; for (let k = 0; k < nv; k++) teller[k] = teller[k] ?? 1; wbs.push(teller.slice(0, nv + 1).join(".")); } }
   // Ressurser: timer og kostnad
   const ress = new Map((d.ressurser ?? []).map((r) => [r.uid, r]));
-  const timer = l.map((a, i) => (sum[i] || a.inaktiv ? 0 : (a.tildelinger ?? []).reduce((t, x) => { const r = ress.get(x.ressurs); return r && r.type === "arbeid" ? t + dur[i] * tpd * (x.enheter || 0) / 100 : t; }, 0)));
-  const kost = l.map((a, i) => (sum[i] || a.inaktiv ? 0 : (a.fastKostnad || 0) + (a.tildelinger ?? []).reduce((t, x) => { const r = ress.get(x.ressurs); if (!r) return t; return r.type === "arbeid" ? t + dur[i] * tpd * (x.enheter || 0) / 100 * (r.sats || 0) : t + (x.enheter || 0) * (r.sats || 0); }, 0)));
+  const timer = l.map((a, i) => (sum[i] || a.inaktiv ? 0 : (a.tildelinger ?? []).reduce((t, x) => { const r = ress.get(x.ressurs); return r && r.type === "arbeid" ? t + arb[i] * tpd * (x.enheter || 0) / 100 : t; }, 0)));
+  // Kostnad per arbeidsdag: arbeidskonturen fordeler timene, og satsen som gjelder den dagen brukes (satser fra en dato)
+  const kostArbeid = (i: number, x: Tildeling, r: Ressurs) => { const dg = arbeidsdagerI(l[i], ES[i], arb[i]); if (!r.satser?.length && (!x.kontur || x.kontur === "flat")) return arb[i] * tpd * (x.enheter || 0) / 100 * (r.sats || 0);
+    const v = konturVekter(x.kontur, dg.length); return dg.reduce((t, k, q) => t + tpd * (x.enheter || 0) / 100 * v[q] * satsPaa(r, kal.dato(k)), 0); };
+  const kost = l.map((a, i) => (sum[i] || a.inaktiv ? 0 : (a.fastKostnad || 0) + (a.tildelinger ?? []).reduce((t, x) => { const r = ress.get(x.ressurs); if (!r) return t; return r.type === "arbeid" ? t + kostArbeid(i, x, r) : t + (x.enheter || 0) * satsPaa(r, kal.dato(ES[i])); }, 0)));
   const r: Beregnet[] = l.map((a, i) => {
     const mil = !sum[i] && dur[i] === 0; const b = sum[i] ? barnAv(l, i).filter((j) => aktive[j]) : [];
     const slakk = sum[i] ? (b.length ? Math.min(...b.map((j) => ls[j] - ES[j])) : 9999) : ls[i] - ES[i];
@@ -152,18 +185,24 @@ export function beregn(d: PlanData): { r: Beregnet[]; kal: Kalender; feil: strin
     const bg = begrensningAv(a); let konflikt: string | null = null;
     if (!sum[i] && bg.dato) { if (bg.type === "SNLT" && st > bg.dato) konflikt = "Starter senere enn begrensningen"; if (bg.type === "FNLT" && sl > bg.dato) konflikt = "Slutter senere enn begrensningen"; if (bg.type === "MSO" && lenkeKrav(i) > ES[i]) konflikt = "Avhengighetene vil ha en senere start enn «Må starte på»"; if (bg.type === "MFO" && EF[i] < lenkeKrav(i) + Math.max(dur[i], 1) - 1) konflikt = "Avhengighetene vil ha en senere slutt enn «Må slutte på»"; }
     if (a.frist && sl > a.frist) konflikt = konflikt ?? "Slutter etter fristen";
+    const pz = !sum[i] && !mil ? pauseDager(a).map((p) => ({ fra: kal.dato(ES[i] + p.fra), til: kal.dato(ES[i] + p.til) })) : [];
     return { vedDagslutt: mil && vedSlutt[i], es: md, ef: mil ? md : EF[i], start: st, slutt: sl, sammendrag: sum[i], milepael: mil, slakk, kritisk: aktive[i] && slakk <= 0, nr: i + 1, wbs: wbs[i],
-      timer: sum[i] ? b.reduce((t, j) => t + timer[j], 0) : timer[i], kostnad: sum[i] ? b.reduce((t, j) => t + kost[j], 0) : kost[i], konflikt };
+      timer: sum[i] ? b.reduce((t, j) => t + timer[j], 0) : timer[i], kostnad: sum[i] ? b.reduce((t, j) => t + kost[j], 0) : kost[i], konflikt, ...(pz.length ? { pauser: pz } : {}) };
   });
   // Planer med arbeidskalender i timer (importert fra MS Project): datoer, klokkeslett, slakk og kritisk linje regnes i minutter langs kalenderen
   if (d.kalenderTid) {
-    const dm = d.dagMin || tpd * 60; const t = beregnTid({ prosjektStart: d.prosjektStart, prosjektStartTid: d.prosjektStartTid, dagMin: dm, kalender: d.kalenderTid, kalendere: d.kalendere, ressurser: d.ressurser, aktiviteter: l as any });
-    const tm = l.map((a, i) => (sum[i] || a.inaktiv ? 0 : (a.tildelinger ?? []).reduce((s2, x) => { const q = ress.get(x.ressurs); return q && q.type === "arbeid" ? s2 + (t.r[i].varighetMin / 60) * (x.enheter || 0) / 100 : s2; }, 0)));
-    const ko = l.map((a, i) => (sum[i] || a.inaktiv ? 0 : (a.fastKostnad || 0) + (a.tildelinger ?? []).reduce((s2, x) => { const q = ress.get(x.ressurs); if (!q) return s2; return q.type === "arbeid" ? s2 + (t.r[i].varighetMin / 60) * (x.enheter || 0) / 100 * (q.sats || 0) : s2 + (x.enheter || 0) * (q.sats || 0); }, 0)));
+    const dm = d.dagMin || tpd * 60; const ps = l.map((a, i) => (sum[i] || a.inaktiv ? 0 : pauseSum(a)));
+    // Delt aktivitet: pausene regnes med i tidsrommet (ikke i arbeidet)
+    const lt = ps.some((x) => x > 0) ? l.map((a, i) => (ps[i] ? { ...a, varighet: (a.varighet || 0) + ps[i], varighetMin: a.varighetMin != null ? a.varighetMin + ps[i] * dm : null } : a)) : l;
+    const t = beregnTid({ prosjektStart: d.prosjektStart, prosjektStartTid: d.prosjektStartTid, dagMin: dm, kalender: d.kalenderTid, kalendere: d.kalendere, ressurser: d.ressurser, aktiviteter: lt as any });
+    const arbMin = (i: number) => Math.max(0, t.r[i].varighetMin - ps[i] * dm);
+    const tm = l.map((a, i) => (sum[i] || a.inaktiv ? 0 : (a.tildelinger ?? []).reduce((s2, x) => { const q = ress.get(x.ressurs); return q && q.type === "arbeid" ? s2 + (arbMin(i) / 60) * (x.enheter || 0) / 100 : s2; }, 0)));
+    const ko = l.map((a, i) => (sum[i] || a.inaktiv ? 0 : (a.fastKostnad || 0) + (a.tildelinger ?? []).reduce((s2, x) => { const q = ress.get(x.ressurs); if (!q) return s2; const sd = datoAv(t.r[i].start); return q.type === "arbeid" ? s2 + (arbMin(i) / 60) * (x.enheter || 0) / 100 * satsPaa(q, sd) : s2 + (x.enheter || 0) * satsPaa(q, sd); }, 0)));
     const r2 = r.map((x, i) => { const y = t.r[i]; const st = datoAv(y.start), sl = datoAv(y.slutt); const b = x.sammendrag ? barnAv(l, i).filter((j) => aktive[j]) : [];
-      return { ...x, vedDagslutt: false, start: st, slutt: sl, es: kal.til(st), ef: y.milepael ? kal.til(st) : kal.tilBakover(sl), slakk: Math.round((y.slakkMin / dm) * 10) / 10, friSlakk: Math.round((y.friSlakkMin / dm) * 10) / 10, kritisk: y.kritisk,
+      const pz = ps[i] && !x.sammendrag ? pauseDager(l[i]).map((p) => ({ fra: kal.dato(kal.til(st) + p.fra), til: kal.dato(kal.til(st) + p.til) })) : undefined;
+      return { ...x, pauser: pz, vedDagslutt: false, start: st, slutt: sl, es: kal.til(st), ef: y.milepael ? kal.til(st) : kal.tilBakover(sl), slakk: Math.round((y.slakkMin / dm) * 10) / 10, friSlakk: Math.round((y.friSlakkMin / dm) * 10) / 10, kritisk: y.kritisk,
         startTid: fraTid(y.start), sluttTid: fraTid(y.slutt), timer: x.sammendrag ? b.reduce((s2, j) => s2 + tm[j], 0) : tm[i], kostnad: x.sammendrag ? b.reduce((s2, j) => s2 + ko[j], 0) : ko[i] }; });
-    return { r: medKalkyle(l, r2, (i) => t.r[i].varighetMin / 60), kal, feil: t.feil ?? feil, sluttNr: kal.tilBakover(datoAv(t.slutt)) };
+    return { r: medKalkyle(l, r2, (i) => arbMin(i) / 60), kal, feil: t.feil ?? feil, sluttNr: kal.tilBakover(datoAv(t.slutt)) };
   }
   return { r: medKalkyle(l, r, (i) => (r[i].milepael ? 0 : (r[i].ef - r[i].es + 1) * tpd)), kal, feil, sluttNr: slutt };
 }
@@ -173,7 +212,26 @@ export function ressursbruk(d: PlanData, r: Beregnet[]): Map<number, Map<number,
   const ut = new Map<number, Map<number, number>>();
   d.aktiviteter.forEach((a, i) => { if (r[i].sammendrag || r[i].milepael || a.inaktiv) return; for (const t of a.tildelinger ?? []) { let m = ut.get(t.ressurs); if (!m) ut.set(t.ressurs, (m = new Map()));
     const enh = a.kalkyle && r[i].mannskap != null && (a.tildelinger ?? []).length === 1 ? Math.round(r[i].mannskap! * 100) : t.enheter || 0;
-    for (let k = r[i].es; k <= r[i].ef; k++) m.set(k, (m.get(k) ?? 0) + enh); } });
+    const dg = arbeidsdagerI(a, r[i].es, Math.max(0, Math.round(a.varighet || 0)), r[i].ef); const v = konturVekter(t.kontur, dg.length);
+    dg.forEach((k, q) => m!.set(k, (m!.get(k) ?? 0) + enh * v[q])); } });
+  return ut;
+}
+// Arbeidsdagene i en aktivitet (dagnummer), uten pausene i en delt aktivitet. maks: siste dag (fra beregningen) når den er kjent.
+export function arbeidsdagerI(a: PlanAkt, es: number, arbDager: number, maks?: number): number[] {
+  const p = pauseDager(a); const ut: number[] = []; const slutt = maks ?? es + arbDager + pauseSum(a) - 1;
+  for (let k = es; k <= slutt; k++) { const rel = k - es; if (p.some((x) => rel >= x.fra && rel <= x.til)) continue; ut.push(k); }
+  return ut;
+}
+// Timer per arbeidsdag per aktivitet og ressurs (til Oppgavebruk, Ressursbruk, Teamplanlegger og rapportene)
+export function timefordeling(d: PlanData, r: Beregnet[], kal?: { dato: (n: number) => string }): { i: number; ressurs: number; dag: number; timer: number; kost: number }[] {
+  const tpd = d.timerPerDag || 8; const ress = new Map((d.ressurser ?? []).map((x) => [x.uid, x])); const ut: { i: number; ressurs: number; dag: number; timer: number; kost: number }[] = [];
+  d.aktiviteter.forEach((a, i) => { const b = r[i]; if (!b || b.sammendrag || b.milepael || a.inaktiv) return;
+    const dg = arbeidsdagerI(a, b.es, Math.max(0, Math.round(a.varighet || 0)), b.ef); if (!dg.length) return;
+    const totT = b.timer; const sumEnh = (a.tildelinger ?? []).reduce((s, t) => { const q = ress.get(t.ressurs); return q?.type === "arbeid" ? s + (t.enheter || 0) : s; }, 0);
+    for (const t of a.tildelinger ?? []) { const q = ress.get(t.ressurs); if (!q || q.type !== "arbeid") continue; const v = konturVekter(t.kontur, dg.length);
+      const timerTot = sumEnh > 0 && totT > 0 ? totT * (t.enheter || 0) / sumEnh : dg.length * tpd * (t.enheter || 0) / 100;
+      dg.forEach((k, n) => { const tm = (timerTot / dg.length) * v[n]; ut.push({ i, ressurs: t.ressurs, dag: k, timer: tm, kost: tm * satsPaa(q, kal ? kal.dato(k) : b.start) }); }); }
+  });
   return ut;
 }
 
